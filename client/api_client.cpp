@@ -3,6 +3,9 @@
 #include "json.hpp"
 
 #include <cctype>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <utility>
 
 namespace {
@@ -76,6 +79,10 @@ std::string format_http_error(const httplib::Result &res) {
     }
     if (!res->body.empty()) return "HTTP " + std::to_string(res->status) + ": " + res->body;
     return "HTTP " + std::to_string(res->status);
+}
+
+httplib::Headers bearer_headers(const std::string &token) {
+    return {{"Authorization", "Bearer " + token}};
 }
 
 } // namespace
@@ -212,4 +219,133 @@ bool ApiClient::login(const std::string &user, const std::string &password) {
         last_error = "phan hoi JSON khong hop le";
         return false;
     }
+}
+
+bool ApiClient::upload(const std::string &path, int64_t &note_id) {
+    last_error.clear();
+    if (token_.empty()) {
+        last_error = "chua dang nhap";
+        return false;
+    }
+    if (master_key_.size() != 32) {
+        last_error = "chua co master_key (can login hoac unlock)";
+        return false;
+    }
+
+    std::filesystem::path p(path);
+    std::string filename = p.filename().string();
+    if (filename.empty()) {
+        last_error = "duong dan tep khong hop le";
+        return false;
+    }
+
+    std::ifstream ifs(p, std::ios::binary);
+    if (!ifs) {
+        last_error = "khong mo duoc tep: " + path;
+        return false;
+    }
+    Bytes plaintext((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+
+    Bytes k_note = crypto::random_bytes(32);
+    Bytes blob = crypto::aes_gcm_encrypt(k_note, plaintext, filename);
+    Bytes wrapped_key = crypto::aes_gcm_encrypt(master_key_, k_note, "wrap|" + user_);
+    crypto::wipe(plaintext);
+    crypto::wipe(k_note);
+
+    nlohmann::json body = {
+        {"filename", filename},
+        {"blob", crypto::b64url_encode(blob)},
+        {"wrapped_key", crypto::b64url_encode(wrapped_key)}
+    };
+
+    httplib::Client cli(host_, port_);
+    auto res = cli.Post("/notes", bearer_headers(token_), body.dump(), "application/json");
+    if (!res || (res->status != 200 && res->status != 201)) {
+        last_error = format_http_error(res);
+        return false;
+    }
+
+    try {
+        auto j = nlohmann::json::parse(res->body);
+        if (j.is_object() && j.contains("id") && j["id"].is_number_integer()) {
+            note_id = j["id"].get<int64_t>();
+            return true;
+        }
+        if (j.is_object() && j.contains("note_id") && j["note_id"].is_number_integer()) {
+            note_id = j["note_id"].get<int64_t>();
+            return true;
+        }
+        last_error = "phan hoi upload thieu note id";
+        return false;
+    } catch (...) {
+        last_error = "phan hoi JSON khong hop le";
+        return false;
+    }
+}
+
+bool ApiClient::download(int64_t note_id, const std::string &out_path) {
+    last_error.clear();
+    if (token_.empty()) {
+        last_error = "chua dang nhap";
+        return false;
+    }
+    if (master_key_.size() != 32) {
+        last_error = "chua co master_key (can login hoac unlock)";
+        return false;
+    }
+
+    httplib::Client cli(host_, port_);
+    auto res = cli.Get("/notes/" + std::to_string(note_id), bearer_headers(token_));
+    if (!res || res->status != 200) {
+        last_error = format_http_error(res);
+        return false;
+    }
+
+    Bytes plaintext;
+    try {
+        auto j = nlohmann::json::parse(res->body);
+        if (!j.is_object() || !j.contains("filename") || !j.contains("blob") || !j.contains("wrapped_key") ||
+            !j["filename"].is_string() || !j["blob"].is_string() || !j["wrapped_key"].is_string()) {
+            last_error = "phan hoi ghi chu thieu truong du lieu";
+            return false;
+        }
+
+        std::string filename = j["filename"].get<std::string>();
+        Bytes blob = crypto::b64url_decode(j["blob"].get<std::string>());
+        Bytes wrapped_key = crypto::b64url_decode(j["wrapped_key"].get<std::string>());
+
+        Bytes k_note;
+        if (!crypto::aes_gcm_decrypt(master_key_, wrapped_key, "wrap|" + user_, k_note)) {
+            crypto::wipe(k_note);
+            last_error = "khong giai ma duoc khoa ghi chu";
+            return false;
+        }
+
+        bool ok = crypto::aes_gcm_decrypt(k_note, blob, filename, plaintext);
+        crypto::wipe(k_note);
+        if (!ok) {
+            crypto::wipe(plaintext);
+            last_error = "du lieu ghi chu bi hong hoac xac thuc that bai";
+            return false;
+        }
+    } catch (...) {
+        crypto::wipe(plaintext);
+        last_error = "du lieu phan hoi khong hop le";
+        return false;
+    }
+
+    std::ofstream ofs(out_path, std::ios::binary | std::ios::trunc);
+    if (!ofs) {
+        crypto::wipe(plaintext);
+        last_error = "khong ghi duoc tep: " + out_path;
+        return false;
+    }
+    ofs.write(reinterpret_cast<const char *>(plaintext.data()), static_cast<std::streamsize>(plaintext.size()));
+    ofs.close();
+    crypto::wipe(plaintext);
+    if (!ofs) {
+        last_error = "loi khi ghi tep: " + out_path;
+        return false;
+    }
+    return true;
 }
