@@ -1,6 +1,9 @@
 #include "api_client.h"
+#include "httplib.h"
+#include "json.hpp"
 
 #include <cctype>
+#include <utility>
 
 namespace {
 
@@ -60,6 +63,21 @@ bool valid_token(const std::string &tok) {
     return tok.find('/') == std::string::npos && tok.find('?') == std::string::npos;
 }
 
+std::string format_http_error(const httplib::Result &res) {
+    if (!res) {
+        return "ket noi server that bai (" + httplib::to_string(res.error()) + ")";
+    }
+    try {
+        auto j = nlohmann::json::parse(res->body);
+        if (j.is_object() && j.contains("error") && j["error"].is_string()) {
+            return j["error"].get<std::string>();
+        }
+    } catch (...) {
+    }
+    if (!res->body.empty()) return "HTTP " + std::to_string(res->status) + ": " + res->body;
+    return "HTTP " + std::to_string(res->status);
+}
+
 } // namespace
 
 bool parse_share_url(const std::string &url, std::string &host, int &port, std::string &token, std::string &key_b64) {
@@ -101,4 +119,97 @@ bool parse_share_url(const std::string &url, std::string &host, int &port, std::
     token = std::move(parsed_token);
     key_b64 = std::move(parsed_key);
     return true;
+}
+
+ApiClient::ApiClient(std::string host, int port) : host_(std::move(host)), port_(port) {}
+
+void ApiClient::set_session(const std::string &user, const std::string &jwt) {
+    user_ = user;
+    token_ = jwt;
+}
+
+void ApiClient::unlock(const std::string &password) {
+    crypto::UserKeys keys = crypto::derive_user_keys(user_, password);
+    crypto::wipe(keys.auth_key);
+    crypto::wipe(master_key_);
+    master_key_ = std::move(keys.master_key);
+}
+
+bool ApiClient::register_user(const std::string &user, const std::string &password, Bytes &x25519_priv_out) {
+    last_error.clear();
+    crypto::wipe(x25519_priv_out);
+
+    if (user.empty() || password.empty()) {
+        last_error = "username va password khong duoc rong";
+        return false;
+    }
+
+    crypto::UserKeys keys = crypto::derive_user_keys(user, password);
+    crypto::KeyPair kp = crypto::x25519_keygen();
+
+    nlohmann::json body = {
+        {"username", user},
+        {"auth_key", crypto::b64url_encode(keys.auth_key)},
+        {"pubkey", crypto::b64url_encode(kp.pub)}
+    };
+    crypto::wipe(keys.auth_key);
+    crypto::wipe(keys.master_key);
+
+    httplib::Client cli(host_, port_);
+    auto res = cli.Post("/register", body.dump(), "application/json");
+    if (!res || (res->status != 200 && res->status != 201)) {
+        crypto::wipe(kp.priv);
+        last_error = format_http_error(res);
+        return false;
+    }
+
+    x25519_priv_out = std::move(kp.priv);
+    return true;
+}
+
+bool ApiClient::login(const std::string &user, const std::string &password) {
+    last_error.clear();
+    if (user.empty() || password.empty()) {
+        last_error = "username va password khong duoc rong";
+        return false;
+    }
+
+    crypto::UserKeys keys = crypto::derive_user_keys(user, password);
+    nlohmann::json body = {
+        {"username", user},
+        {"auth_key", crypto::b64url_encode(keys.auth_key)}
+    };
+    crypto::wipe(keys.auth_key);
+
+    httplib::Client cli(host_, port_);
+    auto res = cli.Post("/login", body.dump(), "application/json");
+    if (!res || res->status != 200) {
+        crypto::wipe(keys.master_key);
+        last_error = format_http_error(res);
+        return false;
+    }
+
+    try {
+        auto j = nlohmann::json::parse(res->body);
+        std::string jwt;
+        if (j.is_object() && j.contains("token") && j["token"].is_string()) {
+            jwt = j["token"].get<std::string>();
+        } else if (j.is_object() && j.contains("jwt") && j["jwt"].is_string()) {
+            jwt = j["jwt"].get<std::string>();
+        }
+        if (jwt.empty()) {
+            crypto::wipe(keys.master_key);
+            last_error = "phan hoi dang nhap thieu token";
+            return false;
+        }
+        user_ = user;
+        token_ = std::move(jwt);
+        crypto::wipe(master_key_);
+        master_key_ = std::move(keys.master_key);
+        return true;
+    } catch (...) {
+        crypto::wipe(keys.master_key);
+        last_error = "phan hoi JSON khong hop le";
+        return false;
+    }
 }
