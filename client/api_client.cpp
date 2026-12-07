@@ -85,6 +85,51 @@ httplib::Headers bearer_headers(const std::string &token) {
     return {{"Authorization", "Bearer " + token}};
 }
 
+bool write_file_bytes(const std::string &out_path, const Bytes &data, std::string &err_out) {
+    std::ofstream ofs(out_path, std::ios::binary | std::ios::trunc);
+    if (!ofs) {
+        err_out = "khong ghi duoc tep: " + out_path;
+        return false;
+    }
+    ofs.write(reinterpret_cast<const char *>(data.data()), static_cast<std::streamsize>(data.size()));
+    ofs.close();
+    if (!ofs) {
+        err_out = "loi khi ghi tep: " + out_path;
+        return false;
+    }
+    return true;
+}
+
+bool unwrap_note_key_from_server(const std::string &host, int port, const std::string &token,
+                                 const std::string &user, const Bytes &master_key,
+                                 int64_t note_id, Bytes &k_note_out, std::string &err_out) {
+    httplib::Client cli(host, port);
+    auto res = cli.Get("/notes/" + std::to_string(note_id), bearer_headers(token));
+    if (!res || res->status != 200) {
+        err_out = format_http_error(res);
+        return false;
+    }
+
+    try {
+        auto j = nlohmann::json::parse(res->body);
+        if (!j.is_object() || !j.contains("wrapped_key") || !j["wrapped_key"].is_string()) {
+            err_out = "phan hoi ghi chu thieu wrapped_key";
+            return false;
+        }
+        Bytes wrapped_key = crypto::b64url_decode(j["wrapped_key"].get<std::string>());
+        if (!crypto::aes_gcm_decrypt(master_key, wrapped_key, "wrap|" + user, k_note_out)) {
+            crypto::wipe(k_note_out);
+            err_out = "khong giai ma duoc khoa ghi chu";
+            return false;
+        }
+        return true;
+    } catch (...) {
+        crypto::wipe(k_note_out);
+        err_out = "du lieu phan hoi khong hop le";
+        return false;
+    }
+}
+
 } // namespace
 
 bool parse_share_url(const std::string &url, std::string &host, int &port, std::string &token, std::string &key_b64) {
@@ -334,20 +379,9 @@ bool ApiClient::download(int64_t note_id, const std::string &out_path) {
         return false;
     }
 
-    std::ofstream ofs(out_path, std::ios::binary | std::ios::trunc);
-    if (!ofs) {
-        crypto::wipe(plaintext);
-        last_error = "khong ghi duoc tep: " + out_path;
-        return false;
-    }
-    ofs.write(reinterpret_cast<const char *>(plaintext.data()), static_cast<std::streamsize>(plaintext.size()));
-    ofs.close();
+    bool ok_write = write_file_bytes(out_path, plaintext, last_error);
     crypto::wipe(plaintext);
-    if (!ofs) {
-        last_error = "loi khi ghi tep: " + out_path;
-        return false;
-    }
-    return true;
+    return ok_write;
 }
 
 std::optional<std::vector<NoteInfo>> ApiClient::list() {
@@ -426,4 +460,211 @@ bool ApiClient::unshare(int64_t share_id) {
         return false;
     }
     return true;
+}
+
+std::optional<std::string> ApiClient::share_link(int64_t note_id, int64_t expires_in, int max_views, bool require_auth) {
+    last_error.clear();
+    if (token_.empty()) {
+        last_error = "chua dang nhap";
+        return std::nullopt;
+    }
+    if (master_key_.size() != 32) {
+        last_error = "chua co master_key (can login hoac unlock)";
+        return std::nullopt;
+    }
+
+    Bytes k_note;
+    if (!unwrap_note_key_from_server(host_, port_, token_, user_, master_key_, note_id, k_note, last_error)) {
+        return std::nullopt;
+    }
+
+    nlohmann::json body = {
+        {"expires_in", expires_in},
+        {"max_views", max_views},
+        {"require_auth", require_auth}
+    };
+
+    httplib::Client cli(host_, port_);
+    auto res = cli.Post("/notes/" + std::to_string(note_id) + "/share",
+                        bearer_headers(token_), body.dump(), "application/json");
+    if (!res || (res->status != 200 && res->status != 201)) {
+        crypto::wipe(k_note);
+        last_error = format_http_error(res);
+        return std::nullopt;
+    }
+
+    try {
+        auto j = nlohmann::json::parse(res->body);
+        if (!j.is_object() || !j.contains("token") || !j["token"].is_string()) {
+            crypto::wipe(k_note);
+            last_error = "phan hoi tao link thieu token";
+            return std::nullopt;
+        }
+        std::string share_token = j["token"].get<std::string>();
+        std::string key_b64 = crypto::b64url_encode(k_note);
+        crypto::wipe(k_note);
+        return "http://" + host_ + ":" + std::to_string(port_) + "/s/" + share_token + "#" + key_b64;
+    } catch (...) {
+        crypto::wipe(k_note);
+        last_error = "phan hoi JSON khong hop le";
+        return std::nullopt;
+    }
+}
+
+std::optional<std::string> ApiClient::share_to(int64_t note_id, const std::string &recipient, int64_t expires_in, int max_views) {
+    last_error.clear();
+    if (token_.empty()) {
+        last_error = "chua dang nhap";
+        return std::nullopt;
+    }
+    if (master_key_.size() != 32) {
+        last_error = "chua co master_key (can login hoac unlock)";
+        return std::nullopt;
+    }
+    if (recipient.empty()) {
+        last_error = "thieu ten nguoi nhan";
+        return std::nullopt;
+    }
+
+    Bytes k_note;
+    if (!unwrap_note_key_from_server(host_, port_, token_, user_, master_key_, note_id, k_note, last_error)) {
+        return std::nullopt;
+    }
+
+    httplib::Client cli(host_, port_);
+    auto pub_res = cli.Get("/users/" + recipient + "/pubkey", bearer_headers(token_));
+    if (!pub_res || pub_res->status != 200) {
+        crypto::wipe(k_note);
+        last_error = format_http_error(pub_res);
+        return std::nullopt;
+    }
+
+    Bytes recipient_pub;
+    try {
+        auto jp = nlohmann::json::parse(pub_res->body);
+        if (!jp.is_object() || !jp.contains("pubkey") || !jp["pubkey"].is_string()) {
+            crypto::wipe(k_note);
+            last_error = "phan hoi thieu pubkey nguoi nhan";
+            return std::nullopt;
+        }
+        recipient_pub = crypto::b64url_decode(jp["pubkey"].get<std::string>());
+        if (recipient_pub.size() != 32) {
+            crypto::wipe(k_note);
+            last_error = "pubkey nguoi nhan khong hop le";
+            return std::nullopt;
+        }
+    } catch (...) {
+        crypto::wipe(k_note);
+        last_error = "du lieu pubkey khong hop le";
+        return std::nullopt;
+    }
+
+    std::string context = user_ + "->" + recipient + "|note:" + std::to_string(note_id);
+    crypto::E2EPacket pkt = crypto::e2e_seal(k_note, recipient_pub, context);
+    crypto::wipe(k_note);
+
+    nlohmann::json body = {
+        {"expires_in", expires_in},
+        {"max_views", max_views},
+        {"require_auth", true},
+        {"recipient", recipient},
+        {"eph_pub", crypto::b64url_encode(pkt.eph_pub)},
+        {"e2e_wrapped", crypto::b64url_encode(pkt.wrapped)}
+    };
+
+    auto res = cli.Post("/notes/" + std::to_string(note_id) + "/share",
+                        bearer_headers(token_), body.dump(), "application/json");
+    if (!res || (res->status != 200 && res->status != 201)) {
+        last_error = format_http_error(res);
+        return std::nullopt;
+    }
+
+    try {
+        auto j = nlohmann::json::parse(res->body);
+        if (!j.is_object() || !j.contains("token") || !j["token"].is_string()) {
+            last_error = "phan hoi chia se E2E thieu token";
+            return std::nullopt;
+        }
+        return "http://" + host_ + ":" + std::to_string(port_) + "/s/" + j["token"].get<std::string>();
+    } catch (...) {
+        last_error = "phan hoi JSON khong hop le";
+        return std::nullopt;
+    }
+}
+
+bool ApiClient::open(const std::string &url, const std::string &out_path, const Bytes *my_priv) {
+    last_error.clear();
+    std::string h, share_token, key_b64;
+    int p = 0;
+    if (!parse_share_url(url, h, p, share_token, key_b64)) {
+        last_error = "link chia se khong hop le";
+        return false;
+    }
+
+    httplib::Client cli(h, p);
+    httplib::Result res = token_.empty()
+        ? cli.Get("/s/" + share_token)
+        : cli.Get("/s/" + share_token, bearer_headers(token_));
+    if (!res || res->status != 200) {
+        last_error = format_http_error(res);
+        return false;
+    }
+
+    Bytes plaintext;
+    try {
+        auto j = nlohmann::json::parse(res->body);
+        if (!j.is_object() || !j.contains("filename") || !j.contains("blob") ||
+            !j["filename"].is_string() || !j["blob"].is_string()) {
+            last_error = "phan hoi link chia se thieu du lieu";
+            return false;
+        }
+
+        std::string filename = j["filename"].get<std::string>();
+        Bytes blob = crypto::b64url_decode(j["blob"].get<std::string>());
+        Bytes k_note;
+
+        if (!key_b64.empty()) {
+            k_note = crypto::b64url_decode(key_b64);
+        } else {
+            if (!my_priv || my_priv->size() != 32 || user_.empty()) {
+                last_error = "thieu khoa bi mat X25519 hoac phien dang nhap de mo link E2E";
+                return false;
+            }
+            if (!j.contains("note_id") || !j.contains("owner") || !j.contains("eph_pub") || !j.contains("e2e_wrapped") ||
+                !j["note_id"].is_number_integer() || !j["owner"].is_string() ||
+                !j["eph_pub"].is_string() || !j["e2e_wrapped"].is_string()) {
+                last_error = "phan hoi E2E thieu truong du lieu";
+                return false;
+            }
+
+            int64_t note_id = j["note_id"].get<int64_t>();
+            std::string owner = j["owner"].get<std::string>();
+            crypto::E2EPacket pkt{
+                crypto::b64url_decode(j["eph_pub"].get<std::string>()),
+                crypto::b64url_decode(j["e2e_wrapped"].get<std::string>())
+            };
+            std::string context = owner + "->" + user_ + "|note:" + std::to_string(note_id);
+            if (!crypto::e2e_open(pkt, *my_priv, context, k_note)) {
+                crypto::wipe(k_note);
+                last_error = "khong giai ma duoc khoa E2E";
+                return false;
+            }
+        }
+
+        bool ok = crypto::aes_gcm_decrypt(k_note, blob, filename, plaintext);
+        crypto::wipe(k_note);
+        if (!ok) {
+            crypto::wipe(plaintext);
+            last_error = "giai ma noi dung chia se that bai";
+            return false;
+        }
+    } catch (...) {
+        crypto::wipe(plaintext);
+        last_error = "du lieu chia se khong hop le";
+        return false;
+    }
+
+    bool ok_write = write_file_bytes(out_path, plaintext, last_error);
+    crypto::wipe(plaintext);
+    return ok_write;
 }
