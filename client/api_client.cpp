@@ -349,3 +349,81 @@ bool ApiClient::download(int64_t note_id, const std::string &out_path) {
     }
     return true;
 }
+
+std::optional<std::vector<NoteInfo>> ApiClient::list() {
+    last_error.clear();
+    if (token_.empty()) {
+        last_error = "chua dang nhap";
+        return std::nullopt;
+    }
+
+    httplib::Client cli(host_, port_);
+    auto res = cli.Get("/notes", bearer_headers(token_));
+    if (!res || res->status != 200) {
+        last_error = format_http_error(res);
+        return std::nullopt;
+    }
+
+    try {
+        auto j = nlohmann::json::parse(res->body);
+        const nlohmann::json *arr = nullptr;
+        if (j.is_array()) {
+            arr = &j;
+        } else if (j.is_object() && j.contains("notes") && j["notes"].is_array()) {
+            arr = &j["notes"];
+        } else {
+            last_error = "phan hoi danh sach ghi chu khong hop le";
+            return std::nullopt;
+        }
+
+        std::vector<NoteInfo> out;
+        out.reserve(arr->size());
+        for (const auto &item : *arr) {
+            if (!item.is_object() || !item.contains("id") || !item.contains("filename") || !item.contains("created_at")) {
+                last_error = "phan tu ghi chu thieu truong du lieu";
+                return std::nullopt;
+            }
+            NoteInfo info;
+            info.id = item["id"].get<int64_t>();
+            info.filename = item["filename"].get<std::string>();
+            info.created_at = item["created_at"].get<int64_t>();
+            out.push_back(std::move(info));
+        }
+        return out;
+    } catch (...) {
+        last_error = "phan hoi JSON khong hop le";
+        return std::nullopt;
+    }
+}
+
+bool ApiClient::remove(int64_t note_id) {
+    last_error.clear();
+    if (token_.empty()) {
+        last_error = "chua dang nhap";
+        return false;
+    }
+
+    httplib::Client cli(host_, port_);
+    auto res = cli.Delete("/notes/" + std::to_string(note_id), bearer_headers(token_));
+    if (!res || (res->status != 200 && res->status != 204)) {
+        last_error = format_http_error(res);
+        return false;
+    }
+    return true;
+}
+
+bool ApiClient::unshare(int64_t share_id) {
+    last_error.clear();
+    if (token_.empty()) {
+        last_error = "chua dang nhap";
+        return false;
+    }
+
+    httplib::Client cli(host_, port_);
+    auto res = cli.Delete("/shares/" + std::to_string(share_id), bearer_headers(token_));
+    if (!res || (res->status != 200 && res->status != 204)) {
+        last_error = format_http_error(res);
+        return false;
+    }
+    return true;
+}
