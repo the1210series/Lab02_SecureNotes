@@ -141,19 +141,24 @@ UserKeys derive_user_keys(const std::string &username, const std::string &passwo
     return k;
 }
 
+Bytes e2e_session_key(const Bytes &my_priv, const Bytes &peer_pub, const std::string &context) {
+    Bytes ss = x25519_shared(my_priv, peer_pub);
+    Bytes session = hkdf_sha256(ss, "lab02 e2e|" + context);
+    wipe(ss);
+    return session;
+}
+
 E2EPacket e2e_seal(const Bytes &k_note, const Bytes &recipient_pub, const std::string &context) {
     KeyPair eph = x25519_keygen();
-    Bytes ss = x25519_shared(eph.priv, recipient_pub);
-    Bytes session = hkdf_sha256(ss, "lab02 e2e|" + context);
+    Bytes session = e2e_session_key(eph.priv, recipient_pub, context);
     E2EPacket p{eph.pub, aes_gcm_encrypt(session, k_note, context)};
-    wipe(eph.priv); wipe(ss); wipe(session);     // huy khoa phien ngay sau khi dung
+    wipe(eph.priv); wipe(session);     // huy khoa tam va khoa phien ngay sau khi dung
     return p;
 }
 bool e2e_open(const E2EPacket &p, const Bytes &recipient_priv, const std::string &context, Bytes &k_note) {
-    Bytes ss = x25519_shared(recipient_priv, p.eph_pub);
-    Bytes session = hkdf_sha256(ss, "lab02 e2e|" + context);
+    Bytes session = e2e_session_key(recipient_priv, p.eph_pub, context);
     bool ok = aes_gcm_decrypt(session, p.wrapped, context, k_note);
-    wipe(ss); wipe(session);
+    wipe(session);
     return ok;
 }
 }

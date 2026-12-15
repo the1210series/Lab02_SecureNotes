@@ -37,8 +37,32 @@ TEST_CASE("E2E: moi lan chia se dung khoa tam moi (khoa phien khong lap lai)") {
     CHECK(p1.eph_pub != p2.eph_pub);
     CHECK(p1.wrapped != p2.wrapped);
 }
-TEST_CASE("wipe xoa trang bo nho") {
-    Bytes k = random_bytes(32);
+TEST_CASE("E2E: hai ben tinh ra dung cung mot khoa phien, va goi seal dung chinh khoa do") {
+    KeyPair alice = x25519_keygen(), bob = x25519_keygen();
+    Bytes ka = e2e_session_key(alice.priv, bob.pub, "ctx"), kb = e2e_session_key(bob.priv, alice.pub, "ctx");
+    CHECK(ka.size() == 32);
+    CHECK(ka == kb);
+    CHECK(e2e_session_key(alice.priv, bob.pub, "ctx2") != ka);
+    Bytes kn = random_bytes(32), out;
+    E2EPacket p = e2e_seal(kn, bob.pub, "ctx");
+    Bytes kp = e2e_session_key(bob.priv, p.eph_pub, "ctx");
+    CHECK(aes_gcm_decrypt(kp, p.wrapped, "ctx", out));
+    CHECK(out == kn);
+    wipe(ka); wipe(kb); wipe(kp);
+}
+TEST_CASE("wipe xoa trang khoa phien trong bo nho (khong chi xoa do dai)") {
+    KeyPair alice = x25519_keygen(), bob = x25519_keygen();
+    Bytes k = e2e_session_key(alice.priv, bob.pub, "ctx");
+    REQUIRE(k.size() == 32);
+    k.reserve(64);                              // giu vung nho, de clear() khong tra lai
+    const unsigned char *mem = k.data();
+    bool had_nonzero = false;
+    for (size_t i = 0; i < 32; i++) had_nonzero |= mem[i] != 0;
+    CHECK(had_nonzero);
     wipe(k);
     CHECK(k.empty());
+    REQUIRE(k.data() == mem);                   // van la vung nho cu
+    bool all_zero = true;
+    for (size_t i = 0; i < 32; i++) all_zero &= mem[i] == 0;
+    CHECK(all_zero);
 }
