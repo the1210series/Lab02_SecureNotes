@@ -34,5 +34,7 @@ UserKeys derive_user_keys(const std::string &username, const std::string &passwo
 // Chia se E2E: boc K_note cho nguoi nhan
 struct E2EPacket { Bytes eph_pub, wrapped; };
 E2EPacket e2e_seal(const Bytes &k_note, const Bytes &recipient_pub, const std::string &context);
+// Khoa phien = HKDF(X25519(priv, peer_pub)); ca 2 ben tinh ra cung 1 khoa. Nguoi goi phai wipe sau khi dung
+Bytes e2e_session_key(const Bytes &my_priv, const Bytes &peer_pub, const std::string &context);
 bool e2e_open(const E2EPacket &p, const Bytes &recipient_priv, const std::string &context, Bytes &k_note);
 }
