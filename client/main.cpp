@@ -19,12 +19,13 @@ void print_usage(const char *prog) {
         << "  list                                        Xem danh sach ghi chu\n"
         << "  upload <path> [--pw <pw>]                   Ma hoa & tai ghi chu len server\n"
         << "  download <id> <out_path> [--pw <pw>]        Tai ve & giai ma ghi chu\n"
-        << "  remove <id>                                 Xoa ghi chu\n"
+        << "  delete <id>                                 Xoa ghi chu\n"
         << "  share-link <id> [--expires <s>] [--views <n>] [--auth] [--pw <pw>]\n"
         << "                                              Tao link chia se co han\n"
-        << "  share-to <id> <recipient> [--expires <s>] [--views <n>] [--pw <pw>]\n"
+        << "  open-link <url> <out_path> [--pw <pw>]      Mo link chia se (cong khai hoac E2E)\n"
+        << "  share-e2e <id> <recipient> [--expires <s>] [--views <n>] [--pw <pw>]\n"
         << "                                              Chia se E2E cho nguoi dung\n"
-        << "  open <url> <out_path> [--pw <pw>]           Mo link chia se (cong khai hoac E2E)\n"
+        << "  receive-e2e <url> <out_path> [--pw <pw>]    Nhan & giai ma chia se E2E\n"
         << "  unshare <share_id>                          Huy link chia se\n";
 }
 
@@ -304,9 +305,9 @@ int main(int argc, char *argv[]) {
         return 0;
     }
 
-    if (cmd == "remove") {
+    if (cmd == "delete" || cmd == "remove") {
         if (pos.size() != 1) {
-            std::cerr << "Dung: remove <id>\n";
+            std::cerr << "Dung: " << cmd << " <id>\n";
             return 1;
         }
         int64_t note_id = 0;
@@ -344,9 +345,9 @@ int main(int argc, char *argv[]) {
         return 0;
     }
 
-    if (cmd == "share-to") {
+    if (cmd == "share-e2e" || cmd == "share-to") {
         if (pos.size() != 2) {
-            std::cerr << "Dung: share-to <id> <recipient> [--expires <s>] [--views <n>] [--pw <pw>]\n";
+            std::cerr << "Dung: " << cmd << " <id> <recipient> [--expires <s>] [--views <n>] [--pw <pw>]\n";
             return 1;
         }
         int64_t note_id = 0;
@@ -365,9 +366,9 @@ int main(int argc, char *argv[]) {
         return 0;
     }
 
-    if (cmd == "open") {
+    if (cmd == "open-link" || cmd == "receive-e2e" || cmd == "open") {
         if (pos.size() != 2) {
-            std::cerr << "Dung: open <url> <out_path> [--pw <pw>]\n";
+            std::cerr << "Dung: " << cmd << " <url> <out_path> [--pw <pw>]\n";
             return 1;
         }
         std::string uh, utok, ukey;
