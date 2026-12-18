@@ -33,7 +33,7 @@ echo "[demo] Khoi dong notes_server tai $HOST:$PORT..."
 SERVER_PID=$!
 sleep 1
 
-CLI=("$BUILD_DIR/notes_client" --host "$HOST" --port "$PORT")
+CLI=("$BUILD_DIR/notes_client" --server "http://$HOST:$PORT")
 
 echo "[demo] 1. Dang ky alice va bob"
 "${CLI[@]}" register alice --pw "alice_pass_123"
@@ -61,26 +61,26 @@ echo "[demo] -> File download khop 100% voi file goc"
 echo "[demo] 5. Tao link cong khai gioi han 1 luot xem"
 PUB_URL="$("${CLI[@]}" share-link "$NOTE_ID" --expires 30 --views 1 --pw "alice_pass_123")"
 echo "[demo] -> Link: $PUB_URL"
-"${CLI[@]}" open "$PUB_URL" "$TMP_DIR/pub_out.txt"
+"${CLI[@]}" open-link "$PUB_URL" "$TMP_DIR/pub_out.txt"
 cmp -s "$TMP_DIR/note.txt" "$TMP_DIR/pub_out.txt"
 echo "[demo] -> Lan mo thu 1 thanh cong, kiem tra lan 2 (phai bi tu choi):"
-if "${CLI[@]}" open "$PUB_URL" "$TMP_DIR/pub_out2.txt" 2>/dev/null; then
+if "${CLI[@]}" open-link "$PUB_URL" "$TMP_DIR/pub_out2.txt" 2>/dev/null; then
     echo "[demo] LOI: Link het luot nhung van mo duoc!"
     exit 1
 fi
 echo "[demo] -> Lan mo thu 2 da bi tu choi dung quy dinh"
 
 echo "[demo] 6. Chia se E2E tu alice -> bob"
-E2E_URL="$("${CLI[@]}" share-to "$NOTE_ID" bob --expires 60 --views 1 --pw "alice_pass_123")"
+E2E_URL="$("${CLI[@]}" share-e2e "$NOTE_ID" bob --expires 60 --views 1 --pw "alice_pass_123")"
 echo "[demo] -> E2E Link: $E2E_URL"
 
 "${CLI[@]}" login bob --pw "bob_pass_456"
-"${CLI[@]}" open "$E2E_URL" "$TMP_DIR/e2e_out.txt" --pw "bob_pass_456"
+"${CLI[@]}" receive-e2e "$E2E_URL" "$TMP_DIR/e2e_out.txt" --pw "bob_pass_456"
 cmp -s "$TMP_DIR/note.txt" "$TMP_DIR/e2e_out.txt"
 echo "[demo] -> Bob mo link E2E va giai ma khop 100%"
 
 echo "[demo] 7. Alice xoa ghi chu"
 "${CLI[@]}" login alice --pw "alice_pass_123"
-"${CLI[@]}" remove "$NOTE_ID"
+"${CLI[@]}" delete "$NOTE_ID"
 
 echo "[demo] HOAN TAT DEMO THANH CONG!"

@@ -85,6 +85,10 @@ httplib::Headers bearer_headers(const std::string &token) {
     return {{"Authorization", "Bearer " + token}};
 }
 
+std::string note_aad(const std::string &owner, const std::string &filename) {
+    return owner + "|" + filename;
+}
+
 bool write_file_bytes(const std::string &out_path, const Bytes &data, std::string &err_out) {
     std::ofstream ofs(out_path, std::ios::binary | std::ios::trunc);
     if (!ofs) {
@@ -292,7 +296,7 @@ bool ApiClient::upload(const std::string &path, int64_t &note_id) {
     Bytes plaintext((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
 
     Bytes k_note = crypto::random_bytes(32);
-    Bytes blob = crypto::aes_gcm_encrypt(k_note, plaintext, filename);
+    Bytes blob = crypto::aes_gcm_encrypt(k_note, plaintext, note_aad(user_, filename));
     Bytes wrapped_key = crypto::aes_gcm_encrypt(master_key_, k_note, "wrap|" + user_);
     crypto::wipe(plaintext);
     crypto::wipe(k_note);
@@ -366,7 +370,7 @@ bool ApiClient::download(int64_t note_id, const std::string &out_path) {
             return false;
         }
 
-        bool ok = crypto::aes_gcm_decrypt(k_note, blob, filename, plaintext);
+        bool ok = crypto::aes_gcm_decrypt(k_note, blob, note_aad(user_, filename), plaintext);
         crypto::wipe(k_note);
         if (!ok) {
             crypto::wipe(plaintext);
@@ -613,12 +617,13 @@ bool ApiClient::open(const std::string &url, const std::string &out_path, const 
     Bytes plaintext;
     try {
         auto j = nlohmann::json::parse(res->body);
-        if (!j.is_object() || !j.contains("filename") || !j.contains("blob") ||
-            !j["filename"].is_string() || !j["blob"].is_string()) {
+        if (!j.is_object() || !j.contains("owner") || !j.contains("filename") || !j.contains("blob") ||
+            !j["owner"].is_string() || !j["filename"].is_string() || !j["blob"].is_string()) {
             last_error = "phan hoi link chia se thieu du lieu";
             return false;
         }
 
+        std::string owner = j["owner"].get<std::string>();
         std::string filename = j["filename"].get<std::string>();
         Bytes blob = crypto::b64url_decode(j["blob"].get<std::string>());
         Bytes k_note;
@@ -630,15 +635,14 @@ bool ApiClient::open(const std::string &url, const std::string &out_path, const 
                 last_error = "thieu khoa bi mat X25519 hoac phien dang nhap de mo link E2E";
                 return false;
             }
-            if (!j.contains("note_id") || !j.contains("owner") || !j.contains("eph_pub") || !j.contains("e2e_wrapped") ||
-                !j["note_id"].is_number_integer() || !j["owner"].is_string() ||
+            if (!j.contains("note_id") || !j.contains("eph_pub") || !j.contains("e2e_wrapped") ||
+                !j["note_id"].is_number_integer() ||
                 !j["eph_pub"].is_string() || !j["e2e_wrapped"].is_string()) {
                 last_error = "phan hoi E2E thieu truong du lieu";
                 return false;
             }
 
             int64_t note_id = j["note_id"].get<int64_t>();
-            std::string owner = j["owner"].get<std::string>();
             crypto::E2EPacket pkt{
                 crypto::b64url_decode(j["eph_pub"].get<std::string>()),
                 crypto::b64url_decode(j["e2e_wrapped"].get<std::string>())
@@ -651,7 +655,7 @@ bool ApiClient::open(const std::string &url, const std::string &out_path, const 
             }
         }
 
-        bool ok = crypto::aes_gcm_decrypt(k_note, blob, filename, plaintext);
+        bool ok = crypto::aes_gcm_decrypt(k_note, blob, note_aad(owner, filename), plaintext);
         crypto::wipe(k_note);
         if (!ok) {
             crypto::wipe(plaintext);

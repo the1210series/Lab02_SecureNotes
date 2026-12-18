@@ -12,19 +12,20 @@ namespace {
 
 void print_usage(const char *prog) {
     std::cout
-        << "Su dung: " << prog << " [--host <host>] [--port <port>] <lenh> [tham so]\n\n"
+        << "Su dung: " << prog << " [--server http://<ip>:<port>] [--host <host>] [--port <port>] <lenh> [tham so]\n\n"
         << "Cac lenh:\n"
         << "  register <user> [--pw <pw>]                 Dang ky tai khoan & luu khoa X25519\n"
         << "  login <user> [--pw <pw>]                    Dang nhap & luu phien JWT\n"
         << "  list                                        Xem danh sach ghi chu\n"
         << "  upload <path> [--pw <pw>]                   Ma hoa & tai ghi chu len server\n"
         << "  download <id> <out_path> [--pw <pw>]        Tai ve & giai ma ghi chu\n"
-        << "  remove <id>                                 Xoa ghi chu\n"
+        << "  delete <id>                                 Xoa ghi chu\n"
         << "  share-link <id> [--expires <s>] [--views <n>] [--auth] [--pw <pw>]\n"
         << "                                              Tao link chia se co han\n"
-        << "  share-to <id> <recipient> [--expires <s>] [--views <n>] [--pw <pw>]\n"
+        << "  open-link <url> <out_path> [--pw <pw>]      Mo link chia se (cong khai hoac E2E)\n"
+        << "  share-e2e <id> <recipient> [--expires <s>] [--views <n>] [--pw <pw>]\n"
         << "                                              Chia se E2E cho nguoi dung\n"
-        << "  open <url> <out_path> [--pw <pw>]           Mo link chia se (cong khai hoac E2E)\n"
+        << "  receive-e2e <url> <out_path> [--pw <pw>]    Nhan & giai ma chia se E2E\n"
         << "  unshare <share_id>                          Huy link chia se\n";
 }
 
@@ -55,6 +56,49 @@ bool parse_int(const std::string &s, int &out) {
     return true;
 }
 
+bool parse_server_url(const std::string &url, std::string &host_out, int &port_out) {
+    std::string s = url;
+    const std::string prefix = "http://";
+    if (s.compare(0, prefix.size(), prefix) == 0) {
+        s = s.substr(prefix.size());
+    } else if (s.find("://") != std::string::npos) {
+        return false; // Khong ho tro scheme khac http://
+    }
+    while (!s.empty() && s.back() == '/') s.pop_back();
+    if (s.empty() || s.find('/') != std::string::npos) return false;
+
+    if (s.front() == '[') {
+        size_t close = s.find(']');
+        if (close == std::string::npos || close == 1) return false;
+        std::string h = s.substr(1, close - 1);
+        std::string rest = s.substr(close + 1);
+        if (rest.empty()) {
+            host_out = h;
+            port_out = 80;
+            return true;
+        }
+        int p = 0;
+        if (rest.front() != ':' || !parse_int(rest.substr(1), p) || p < 1 || p > 65535) return false;
+        host_out = h;
+        port_out = p;
+        return true;
+    }
+
+    size_t colon = s.find(':');
+    if (colon == std::string::npos) {
+        host_out = s;
+        port_out = 80;
+        return true;
+    }
+    if (s.find(':', colon + 1) != std::string::npos) return false;
+    std::string h = s.substr(0, colon);
+    int p = 0;
+    if (h.empty() || !parse_int(s.substr(colon + 1), p) || p < 1 || p > 65535) return false;
+    host_out = h;
+    port_out = p;
+    return true;
+}
+
 bool load_session_into(ApiClient &cli, std::string *user_out = nullptr) {
     auto sess = session_load();
     if (!sess) {
@@ -71,6 +115,12 @@ bool load_session_into(ApiClient &cli, std::string *user_out = nullptr) {
 int main(int argc, char *argv[]) {
     std::string host = "127.0.0.1";
     int port = 8080;
+    if (const char *es = std::getenv("NOTES_SERVER"); es && *es) {
+        if (!parse_server_url(es, host, port)) {
+            std::cerr << "Loi: NOTES_SERVER khong hop le\n";
+            return 1;
+        }
+    }
     if (const char *eh = std::getenv("NOTES_HOST"); eh && *eh) host = eh;
     if (const char *ep = std::getenv("NOTES_PORT"); ep && *ep) {
         int p = 0;
@@ -84,7 +134,13 @@ int main(int argc, char *argv[]) {
             print_usage(argv[0]);
             return 0;
         }
-        if (arg == "--host" && i + 1 < argc) {
+        if (arg == "--server" && i + 1 < argc) {
+            if (!parse_server_url(argv[++i], host, port)) {
+                std::cerr << "Loi: --server khong hop le (vi du: http://127.0.0.1:8080)\n";
+                return 1;
+            }
+            ++i;
+        } else if (arg == "--host" && i + 1 < argc) {
             host = argv[++i];
             ++i;
         } else if (arg == "--port" && i + 1 < argc) {
@@ -126,6 +182,18 @@ int main(int argc, char *argv[]) {
         } else if (a == "--views" && i < argc) {
             if (!parse_int(argv[i++], max_views)) {
                 std::cerr << "Loi: --views khong hop le\n";
+                return 1;
+            }
+        } else if (a == "--server" && i < argc) {
+            if (!parse_server_url(argv[i++], host, port)) {
+                std::cerr << "Loi: --server khong hop le (vi du: http://127.0.0.1:8080)\n";
+                return 1;
+            }
+        } else if (a == "--host" && i < argc) {
+            host = argv[i++];
+        } else if (a == "--port" && i < argc) {
+            if (!parse_int(argv[i++], port) || port < 1 || port > 65535) {
+                std::cerr << "Loi: port khong hop le\n";
                 return 1;
             }
         } else if (a == "--auth") {
@@ -237,9 +305,9 @@ int main(int argc, char *argv[]) {
         return 0;
     }
 
-    if (cmd == "remove") {
+    if (cmd == "delete" || cmd == "remove") {
         if (pos.size() != 1) {
-            std::cerr << "Dung: remove <id>\n";
+            std::cerr << "Dung: " << cmd << " <id>\n";
             return 1;
         }
         int64_t note_id = 0;
@@ -277,9 +345,9 @@ int main(int argc, char *argv[]) {
         return 0;
     }
 
-    if (cmd == "share-to") {
+    if (cmd == "share-e2e" || cmd == "share-to") {
         if (pos.size() != 2) {
-            std::cerr << "Dung: share-to <id> <recipient> [--expires <s>] [--views <n>] [--pw <pw>]\n";
+            std::cerr << "Dung: " << cmd << " <id> <recipient> [--expires <s>] [--views <n>] [--pw <pw>]\n";
             return 1;
         }
         int64_t note_id = 0;
@@ -298,9 +366,9 @@ int main(int argc, char *argv[]) {
         return 0;
     }
 
-    if (cmd == "open") {
+    if (cmd == "open-link" || cmd == "receive-e2e" || cmd == "open") {
         if (pos.size() != 2) {
-            std::cerr << "Dung: open <url> <out_path> [--pw <pw>]\n";
+            std::cerr << "Dung: " << cmd << " <url> <out_path> [--pw <pw>]\n";
             return 1;
         }
         std::string uh, utok, ukey;
