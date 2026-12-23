@@ -1,11 +1,14 @@
-"""Kiểm thử riêng API Python của Khiêm, dùng SQLite và JWT của nhóm."""
+"""Kiểm thử quyền truy cập ghi chú và liên kết chia sẻ."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from os import urandom
 import sqlite3
+import sys
 import threading
 import time
+from types import ModuleType
 
+from fastapi import APIRouter
 from fastapi.testclient import TestClient
 import pytest
 
@@ -83,7 +86,9 @@ def test_public_link(client, note):
     assert client.head(url).status_code == 405
     for _ in range(2):
         result = client.get(url)
-        assert result.json() == {"filename": note[1]["filename"], "blob": note[1]["blob"]}
+        assert result.status_code == 200
+        assert result.json() == {"owner": "alice", "filename": note[1]["filename"],
+                                 "blob": note[1]["blob"]}
         assert result.headers["cache-control"] == "no-store"
     assert client.get(url).status_code == 410
 
@@ -92,7 +97,10 @@ def test_require_auth(client, note):
     url, _ = share(client, note, max_views=1, require_auth=True)
     assert client.get(url).status_code == 401
     assert client.get(url, headers={"Authorization": "Bearer invalid"}).status_code == 401
-    assert client.get(url, headers=headers(client, "bob")).status_code == 200
+    result = client.get(url, headers=headers(client, "bob"))
+    assert result.status_code == 200
+    assert result.json() == {"owner": "alice", "filename": note[1]["filename"],
+                             "blob": note[1]["blob"]}
     assert client.get(url, headers=headers(client)).status_code == 410
 
 
@@ -177,5 +185,27 @@ def test_cleanup():
 def test_swagger(client):
     assert client.get("/docs").status_code == 200
     schema = client.get("/openapi.json").json()
-    assert set(schema["paths"]) == {"/notes", "/notes/{note_id}", "/notes/{note_id}/share",
-                                    "/s/{token}", "/shares/{share_id}"}
+    paths = schema["paths"]
+    assert {"get", "post"} <= paths["/notes"].keys()
+    assert {"get", "delete"} <= paths["/notes/{note_id}"].keys()
+    assert "post" in paths["/notes/{note_id}/share"]
+    assert "get" in paths["/s/{token}"]
+    assert "delete" in paths["/shares/{share_id}"]
+    if "server.ban_python.auth_api" in sys.modules:
+        assert "post" in paths["/register"]
+        assert "post" in paths["/login"]
+        assert "get" in paths["/users/{username}/pubkey"]
+
+
+def test_include_auth_router(monkeypatch):
+    # Router giả chỉ kiểm tra việc ghép route, không xử lý thông tin đăng nhập.
+    auth = ModuleType("server.ban_python.auth_api")
+    auth.router = APIRouter()
+
+    @auth.router.get("/auth-check")
+    def check():
+        return {"ok": True}
+
+    monkeypatch.setitem(sys.modules, auth.__name__, auth)
+    with TestClient(create_app(":memory:")) as api:
+        assert api.get("/auth-check").json() == {"ok": True}
