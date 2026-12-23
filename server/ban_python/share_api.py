@@ -74,9 +74,10 @@ def open_share(token: str, request: Request, credentials=Depends(bearer)):
     if not note:
         raise HTTPException(410, "Ghi chú đã bị xóa")
     count_view(db, share)
-    data = {"filename": note.filename, "blob": encode(note.blob)}
+    # Client dùng owner|filename làm AAD cho mọi loại liên kết.
+    data = {"owner": note.owner, "filename": note.filename, "blob": encode(note.blob)}
     if share.recipient:
-        data.update(note_id=note.id, owner=note.owner, eph_pub=encode(share.eph_pub),
+        data.update(note_id=note.id, eph_pub=encode(share.eph_pub),
                     e2e_wrapped=encode(share.e2e_wrapped))
     return data
 

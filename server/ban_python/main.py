@@ -1,6 +1,8 @@
 import argparse
 import asyncio
 from contextlib import asynccontextmanager, suppress
+from importlib import import_module
+import logging
 import os
 
 import uvicorn
@@ -12,6 +14,19 @@ from starlette.exceptions import HTTPException
 from . import _native as native
 from . import notes_api, share_api
 from .cleanup import cleanup_loop
+
+
+def include_auth_router(app):
+    module = f"{__package__}.auth_api"
+    try:
+        auth = import_module(module)
+    except ModuleNotFoundError as exc:
+        # Chỉ cho phép thiếu chính auth_api. Lỗi import bên trong router phải hiện ra.
+        if exc.name != module:
+            raise
+        logging.warning("Thiếu auth_api.py, chưa có API đăng ký, đăng nhập và tra khóa công khai")
+        return
+    app.include_router(auth.router)
 
 
 def create_app(db_path="notes.db", cleanup_interval=30):
@@ -30,6 +45,7 @@ def create_app(db_path="notes.db", cleanup_interval=30):
             del app.state.config
 
     app = FastAPI(title="SecureNotes · Ghi chú và chia sẻ", lifespan=lifespan)
+    include_auth_router(app)
     app.include_router(notes_api.router)
     app.include_router(share_api.router)
 
@@ -52,7 +68,7 @@ def create_app(db_path="notes.db", cleanup_interval=30):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="SecureNotes API (Khiem)")
+    parser = argparse.ArgumentParser(description="SecureNotes API")
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--db", default=os.getenv("NOTES_DB", "notes.db"))
