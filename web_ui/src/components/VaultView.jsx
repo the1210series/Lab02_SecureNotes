@@ -123,9 +123,7 @@ export default function VaultView({ session, onGoOpenLink, onGoKeys }) {
         <div>
           <h1>Két Ghi Chú <span className="grad-text">@{session.username}</span></h1>
           <p>
-            {session.googleProfile
-              ? <>Đăng nhập qua Gmail <b>{session.googleProfile.email}</b> (định danh E2E: <code className="mono">@{session.username}</code>) — server chỉ thấy bản mã.</>
-              : 'Mọi ghi chú dưới đây đang được khóa bằng Master Key trong RAM — server chỉ thấy bản mã.'}
+            Ghi chú được mã hóa trên trình duyệt trước khi lưu.
           </p>
         </div>
         <div className="row" style={{ flexWrap: 'wrap' }}>

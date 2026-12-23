@@ -1,6 +1,4 @@
-// Mo phong notes_server ngay trong trinh duyet (Zero-Knowledge Sandbox) de demo giao dien
-// ngay ca khi chua bien dich/chay notes_server C++.
-// Giong het C++ server: chi luu ban ma (blob), wrapped_key, pubkey, salt+hash va SHA-256(token).
+// Dữ liệu mô phỏng chỉ dùng trong trình duyệt khi người dùng chọn Sandbox.
 import * as C from './crypto.js'
 
 const DB_KEY = 'securenotes.sandbox.db.v1'

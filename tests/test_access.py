@@ -124,6 +124,41 @@ def test_e2e(client, note):
                            private, context) == key
 
 
+def test_share_list_permissions(client, note):
+    path = note[0] + "/shares"
+    e2e(client, note)
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers=headers(client, "bob")).status_code == 404
+
+
+def test_share_list_and_revoke(client, note):
+    path = note[0] + "/shares"
+    owner = headers(client)
+    url, public = share(client, note, max_views=2)
+    _, private, *_ = e2e(client, note)
+    assert client.get(url).status_code == 200
+    rows = client.get(path, headers=owner).json()["shares"]
+    assert len(rows) == 2
+    for row in rows:
+        assert set(row) == {"id", "expires_at", "max_views", "views", "require_auth", "recipient", "e2e"}
+    by_path = {f"/shares/{row['id']}": row for row in rows}
+    assert by_path[public]["views"] == 1 and by_path[public]["max_views"] == 2
+    assert not by_path[public]["e2e"]
+    assert by_path[private]["recipient"] == "bob"
+    assert by_path[private]["require_auth"] and by_path[private]["e2e"]
+    assert client.delete(public, headers=owner).status_code == 204
+    assert client.get(path, headers=owner).json()["shares"] == [by_path[private]]
+    assert client.delete(private, headers=owner).status_code == 204
+    assert client.get(path, headers=owner).json() == {"shares": []}
+
+
+def test_share_list_expiry(client, note, monkeypatch):
+    share(client, note)
+    future = native.now_seconds() + 61
+    monkeypatch.setattr(native, "now_seconds", lambda: future)
+    assert client.get(note[0] + "/shares", headers=headers(client)).json() == {"shares": []}
+
+
 def test_revoke(client, note):
     for url, revoke in [share(client, note), e2e(client, note)[:2]]:
         assert client.delete(revoke, headers=headers(client, "bob")).status_code == 404
@@ -189,6 +224,7 @@ def test_swagger(client):
     assert {"get", "post"} <= paths["/notes"].keys()
     assert {"get", "delete"} <= paths["/notes/{note_id}"].keys()
     assert "post" in paths["/notes/{note_id}/share"]
+    assert "get" in paths["/notes/{note_id}/shares"]
     assert "get" in paths["/s/{token}"]
     assert "delete" in paths["/shares/{share_id}"]
     if "server.ban_python.auth_api" in sys.modules:

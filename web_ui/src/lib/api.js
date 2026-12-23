@@ -1,4 +1,4 @@
-// Goi API notes_server qua proxy /api cua Vite. Moi viec ma hoa/giai ma lam o day, tren trinh duyet.
+// Goi API FastAPI qua proxy /api cua Vite. Moi viec ma hoa/giai ma lam o day, tren trinh duyet.
 import * as C from './crypto.js'
 import { keystoreLoad, keystoreSave } from './keystore.js'
 import { sandboxHandle } from './sandboxServer.js'
@@ -6,14 +6,18 @@ import { sandboxHandle } from './sandboxServer.js'
 /* global __NOTES_SERVER__ */
 export const SERVER_URL = typeof __NOTES_SERVER__ !== 'undefined' ? __NOTES_SERVER__ : 'http://127.0.0.1:8080'
 const BASE = '/api'
-const MODE_KEY = 'securenotes.backend.mode'
+const MODE_KEY = 'securenotes.backend.user_choice'
+
+// Đổi chế độ ở tab khác không được chuyển các yêu cầu của phiên hiện tại.
+let currentMode = localStorage.getItem(MODE_KEY) === 'sandbox' ? 'sandbox' : 'fastapi'
 
 export function getBackendMode() {
-  return localStorage.getItem(MODE_KEY) === 'sandbox' ? 'sandbox' : 'cpp'
+  return currentMode
 }
 
 export function setBackendMode(mode) {
-  localStorage.setItem(MODE_KEY, mode === 'sandbox' ? 'sandbox' : 'cpp')
+  currentMode = mode === 'sandbox' ? 'sandbox' : 'fastapi'
+  localStorage.setItem(MODE_KEY, currentMode)
 }
 
 export async function probeServer(publicLink = false) {
@@ -58,7 +62,7 @@ async function request(method, path, { body, token } = {}) {
       cache: 'no-store',
     })
   } catch {
-    throw new ApiError('Không kết nối được notes_server (' + SERVER_URL + ')')
+    throw new ApiError('Không kết nối được FastAPI (' + SERVER_URL + ')')
   }
   let data = null
   const text = await res.text()

@@ -4,13 +4,11 @@ import { Lock, FolderLock, Link2, KeyRound, LogOut, Server, HardDrive } from 'lu
 import Background from './components/Background.jsx'
 import { ToastProvider, useToast } from './components/Toast.jsx'
 import AuthView from './components/AuthView.jsx'
-import { GoogleLogo } from './components/GoogleAuthModal.jsx'
 import VaultView from './components/VaultView.jsx'
 import OpenShareView from './components/OpenShareView.jsx'
 import KeysView from './components/KeysView.jsx'
 import * as Api from './lib/api.js'
 import * as C from './lib/crypto.js'
-import { signOutFirebase } from './lib/googleAuth.js'
 
 function parseHashShare() {
   const h = window.location.hash || ''
@@ -35,14 +33,6 @@ function Shell() {
       if (!alive) return
       setServerReady(online)
       setCheckingServer(false)
-      const saved = localStorage.getItem('securenotes.backend.user_choice')
-      if (online && !saved) {
-        Api.setBackendMode('cpp')
-        setBackendModeState('cpp')
-      } else if (!online && !saved) {
-        Api.setBackendMode('sandbox')
-        setBackendModeState('sandbox')
-      }
     })
     return () => { alive = false }
   }, [])
@@ -68,7 +58,6 @@ function Shell() {
 
   const logout = () => {
     wipeSession(session)
-    signOutFirebase()
     setSession(null)
     setGuestOpen(false)
     if (window.location.hash.startsWith('#/open/')) history.replaceState(null, '', window.location.pathname)
@@ -76,10 +65,9 @@ function Shell() {
   }
 
   const changeBackendMode = async (next) => {
-    localStorage.setItem('securenotes.backend.user_choice', next)
     Api.setBackendMode(next)
     setBackendModeState(next)
-    if (next === 'cpp') {
+    if (next === 'fastapi') {
       const online = await Api.probeServer()
       setServerReady(online)
     }
@@ -89,8 +77,8 @@ function Shell() {
     }
     toast(
       'info',
-      next === 'cpp' ? 'Đã chuyển sang FastAPI' : 'Đã chuyển sang Sandbox trình duyệt',
-      next === 'cpp' ? `Kết nối qua proxy tới ${Api.SERVER_URL}` : 'Mô phỏng API Zero-Knowledge ngay trên trình duyệt.',
+      next === 'fastapi' ? 'Đã chuyển sang FastAPI' : 'Đã chuyển sang Sandbox trình duyệt',
+      next === 'fastapi' ? `Kết nối qua proxy tới ${Api.SERVER_URL}` : 'Mô phỏng API Zero-Knowledge ngay trên trình duyệt.',
     )
   }
 
@@ -177,21 +165,14 @@ function Shell() {
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => changeBackendMode(backendMode === 'cpp' ? 'sandbox' : 'cpp')}
+            onClick={() => changeBackendMode(backendMode === 'fastapi' ? 'sandbox' : 'fastapi')}
             title="Chuyển chế độ kết nối Backend"
           >
-            {backendMode === 'cpp' ? <><Server size={14} /> FastAPI</> : <><HardDrive size={14} /> Sandbox</>}
+            {backendMode === 'fastapi' ? <><Server size={14} /> FastAPI</> : <><HardDrive size={14} /> Sandbox</>}
           </button>
-          <div className="user-chip" title={session.googleProfile ? `${session.googleProfile.email} (@${session.username})` : `@${session.username}`}>
-            {session.googleProfile?.picture ? (
-              <img src={session.googleProfile.picture} alt="" className="avatar" style={{ objectFit: 'cover' }} />
-            ) : (
-              <span className="avatar">{(session.googleProfile?.name || session.username).slice(0, 2)}</span>
-            )}
-            <span className="uname" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13.5, fontWeight: 600 }}>
-              {session.googleProfile && <GoogleLogo size={14} />}
-              <span className="mono">{session.googleProfile ? session.googleProfile.email : `@${session.username}`}</span>
-            </span>
+          <div className="user-chip" title={`@${session.username}`}>
+            <span className="avatar">{session.username.slice(0, 2)}</span>
+            <span className="uname mono">@{session.username}</span>
             <button
               type="button"
               className="btn btn-ghost btn-icon"
