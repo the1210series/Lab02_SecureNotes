@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.secret.*
+*.key
+*.pem
+*.p12
+*.pfx
+*firebase-adminsdk*.json
+serviceAccount*.json
