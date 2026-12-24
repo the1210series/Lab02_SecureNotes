@@ -11,12 +11,37 @@ static py::bytes binary(const Bytes &value) {
 }
 
 PYBIND11_MODULE(_native, m) {
-    py::class_<AuthConfig>(m, "AuthConfig");
+    py::class_<AuthConfig>(m, "AuthConfig")
+        .def_readwrite("pw_iter", &AuthConfig::pw_iter)
+        .def_readwrite("jwt_ttl", &AuthConfig::jwt_ttl);
     m.def("load_auth_config", &load_auth_config);
+    m.def("hash_password", &hash_password);
+    m.def("verify_password", &verify_password);
     m.def("jwt_verify", &jwt_verify);
     m.def("jwt_issue", &jwt_issue);
     m.def("now_seconds", &now_seconds);
     m.def("valid_username", &valid_username);
+
+    py::class_<PasswordRecord>(m, "PasswordRecord")
+        .def(py::init<>())
+        .def(py::init([](py::bytes salt, py::bytes hash) {
+            return PasswordRecord{crypto::to_bytes(salt), crypto::to_bytes(hash)};
+        }))
+        .def_property("salt", [](const PasswordRecord &r) { return binary(r.salt); },
+                      [](PasswordRecord &r, py::bytes b) { r.salt = crypto::to_bytes(b); })
+        .def_property("hash", [](const PasswordRecord &r) { return binary(r.hash); },
+                      [](PasswordRecord &r, py::bytes b) { r.hash = crypto::to_bytes(b); });
+
+    py::class_<User>(m, "User")
+        .def(py::init<>())
+        .def_readonly("id", &User::id)
+        .def_readwrite("username", &User::username)
+        .def_property("salt", [](const User &u) { return binary(u.salt); },
+                      [](User &u, py::bytes b) { u.salt = crypto::to_bytes(b); })
+        .def_property("pw_hash", [](const User &u) { return binary(u.pw_hash); },
+                      [](User &u, py::bytes b) { u.pw_hash = crypto::to_bytes(b); })
+        .def_property("pubkey", [](const User &u) { return binary(u.pubkey); },
+                      [](User &u, py::bytes b) { u.pubkey = crypto::to_bytes(b); });
     m.def("new_token", [] { return crypto::b64url_encode(crypto::random_bytes(32)); });
     m.def("token_hash", [](const std::string &token) {
         return binary(crypto::sha256(crypto::to_bytes(token)));
@@ -72,6 +97,8 @@ PYBIND11_MODULE(_native, m) {
 
     py::class_<Db>(m, "Db")
         .def(py::init<const std::string &>())
+        .def("add_user", &Db::add_user)
+        .def("find_user", &Db::find_user)
         .def("has_user", [](Db &db, const std::string &name) {
             return db.find_user(name).has_value();
         })
