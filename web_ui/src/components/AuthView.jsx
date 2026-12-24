@@ -7,7 +7,6 @@ import {
 import { Segmented } from './Controls.jsx'
 import ScrambleText from './Scramble.jsx'
 import TiltCard from './TiltCard.jsx'
-import GoogleAuthModal, { GoogleLogo } from './GoogleAuthModal.jsx'
 import { useToast } from './Toast.jsx'
 import * as Api from '../lib/api.js'
 
@@ -33,7 +32,6 @@ export default function AuthView({ onAuth, onOpenGuestLink, backendMode, onChang
   const [showPw, setShowPw] = useState(false)
   const [busy, setBusy] = useState(false)
   const [stage, setStage] = useState('')
-  const [googleOpen, setGoogleOpen] = useState(false)
 
   const score = useMemo(() => pwScore(password), [password])
 
@@ -99,7 +97,7 @@ export default function AuthView({ onAuth, onOpenGuestLink, backendMode, onChang
             <span>SecureNotes <span className="grad-text">Cyber Vault</span></span>
           </div>
           <span className="badge">
-            <span className="dot" style={backendMode === 'cpp' && !serverReady ? { background: 'var(--amber)', boxShadow: '0 0 12px var(--amber)' } : undefined} />
+            <span className="dot" style={backendMode === 'fastapi' && !serverReady ? { background: 'var(--amber)', boxShadow: '0 0 12px var(--amber)' } : undefined} />
             {backendMode === 'sandbox'
               ? 'Sandbox Trình Duyệt (Zero-Knowledge)'
               : serverReady ? 'FastAPI · Online' : 'FastAPI · Chưa sẵn sàng'}
@@ -175,13 +173,13 @@ export default function AuthView({ onAuth, onOpenGuestLink, backendMode, onChang
             type="button"
             className="btn btn-sm"
             title="Chuyển giữa FastAPI thật và Sandbox mô phỏng ngay trên trình duyệt"
-            onClick={() => onChangeBackendMode(backendMode === 'cpp' ? 'sandbox' : 'cpp')}
+            onClick={() => onChangeBackendMode(backendMode === 'fastapi' ? 'sandbox' : 'fastapi')}
           >
-            {backendMode === 'cpp' ? <><Server size={14} /> FastAPI</> : <><HardDrive size={14} /> Sandbox</>}
+            {backendMode === 'fastapi' ? <><HardDrive size={14} /> Dùng Sandbox</> : <><Server size={14} /> Dùng FastAPI</>}
           </button>
         </div>
 
-        {backendMode === 'cpp' && !serverReady && (
+        {backendMode === 'fastapi' && !serverReady && (
           <div className="callout warn" style={{ marginBottom: 14 }}>
             <Sparkles size={16} />
             <div>
@@ -194,7 +192,7 @@ export default function AuthView({ onAuth, onOpenGuestLink, backendMode, onChang
               >
                 chuyển sang Sandbox trình duyệt
               </button>{' '}
-              để trải nghiệm đầy đủ mã hóa WebCrypto ngay lập tức.
+              để thử bằng dữ liệu cục bộ.
             </div>
           </div>
         )}
@@ -207,18 +205,6 @@ export default function AuthView({ onAuth, onOpenGuestLink, backendMode, onChang
         </p>
 
         <form className="auth-form" onSubmit={submit}>
-          <button
-            type="button"
-            className="btn btn-google"
-            onClick={() => setGoogleOpen(true)}
-            disabled={busy}
-          >
-            <GoogleLogo size={19} />
-            <span>Tiếp tục với Google (Firebase Auth)</span>
-          </button>
-
-          <div className="or-divider">hoặc dùng tài khoản mật mã</div>
-
           <div className="field">
             <label>Tên người dùng</label>
             <div className="input-wrap">
@@ -337,12 +323,6 @@ export default function AuthView({ onAuth, onOpenGuestLink, backendMode, onChang
             <Link2 size={15} /> Chỉ cần mở một đường link được chia sẻ?
           </button>
         </form>
-
-        <GoogleAuthModal
-          open={googleOpen}
-          onClose={() => setGoogleOpen(false)}
-          onSuccess={onAuth}
-        />
       </motion.div>
     </div>
   )

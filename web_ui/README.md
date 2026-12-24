@@ -1,31 +1,28 @@
-# SecureNotes · Cyber Vault Web UI (Ngoài lề)
+# SecureNotes Web
 
-Giao diện Web hiện đại (**React + Vite + Framer Motion**) nằm tách biệt hoàn toàn trong thư mục `web_ui/`, không can thiệp hay xen kẽ vào mã nguồn C++ và `CMakeLists.txt` của đồ án chính.
+Giao diện React và Vite dùng Python FastAPI qua proxy `/api`. Trình duyệt mã hóa tệp, quản lý khóa X25519 và tạo liên kết chia sẻ. Chỉ đăng nhập bằng tên người dùng và mật khẩu.
 
-## Điểm nổi bật
-- **Mã hóa Zero-Knowledge ngay trên trình duyệt (`WebCrypto` + `@noble/curves`)**: khớp từng byte với `common/crypto.cpp` và CLI `notes_client`:
-  - `PBKDF2-HMAC-SHA256` (600.000 vòng, salt `SHA-256("lab02|" + username)`) → `HKDF-SHA256` tách `auth_key` và `master_key`.
-  - `AES-256-GCM` (`nonce 12B | ciphertext | tag 16B`) với AAD chống hoán đổi tên tệp / người dùng.
-  - Chia sẻ đầu cuối **X25519 Diffie-Hellman** với khóa phiên tạm thời tự xóa trắng sau khi bọc.
-  - Xuất / nhập tệp `<user>.key` nhị phân tương thích hai chiều với `~/.securenotes/<user>.key` của CLI.
-- **Đăng nhập Google (Gmail) qua Firebase Authentication + Zero-Knowledge**:
-  - Tích hợp chính thức **Firebase Auth (`firebase/auth` · `GoogleAuthProvider` + `signInWithPopup`)**: chỉ cần dán nguyên khối `const firebaseConfig = { ... }` từ Firebase Console ngay trong nút **Gắn Firebase Config** trên hộp thoại đăng nhập (hoặc điền vào `.env.local` theo mẫu `.env.example`) là bật ngay popup Google thật (`localhost` được Firebase cấp phép mặc định).
-  - Tích hợp sẵn **Chế độ Demo Gmail cục bộ** khi chưa gắn khóa Firebase để chấm bài / demo offline vẫn chạy trọn vẹn.
-  - Tự động ánh xạ `tenban@gmail.com` sang định danh chuẩn `@gm_...` (`[a-z0-9_]{3,32}`) tương thích 100% với `notes_server` C++ mà không cần sửa CSDL hay code C++, kèm tùy chọn khóa 2 lớp bằng Mật khẩu két riêng.
-- **2 chế độ hoạt động linh hoạt**:
-  1. **Server C++ (`notes_server`)**: tự động kết nối qua Vite Proxy (`/api` → `http://127.0.0.1:8080`) mà không cần sửa code C++ thêm CORS.
-  2. **Sandbox Trình Duyệt**: tự bật khi `notes_server` chưa chạy để có thể trình diễn ngay toàn bộ luồng mã hóa, mã QR, link tự hủy 1 lượt xem và E2E X25519.
+## Chạy cùng server
 
-## Cách chạy
+1. Làm theo [hướng dẫn FastAPI](../server/ban_python/README.md) để cài thư viện và biên dịch module C++ qua pybind11. Từ thư mục gốc, chạy `python -m server.ban_python.main --host 127.0.0.1 --port 8080 --db notes.db`.
+2. Mở terminal thứ hai tại thư mục gốc với Node.js 22 hoặc 24.
 
-```bash
+```powershell
 cd web_ui
-npm install
-npm run dev
+npm.cmd ci
+npm.cmd run dev
 ```
 
-Mở trình duyệt tại `http://localhost:5173`. Nếu `notes_server` chạy ở cổng khác `8080`:
+3. Mở địa chỉ Vite in ra. Kiểm tra nhãn **FastAPI · Online** trước khi đăng ký. Để đổi server, đặt `NOTES_SERVER` trong `.env.local` theo mẫu `.env.example` rồi khởi động lại Vite. Chỉ dùng URL máy chủ tin cậy, không kèm thông tin đăng nhập.
 
-```bash
-NOTES_SERVER=http://127.0.0.1:18080 npm run dev
-```
+FastAPI là lựa chọn mặc định. Nếu thiếu API đăng ký hoặc đăng nhập, web báo **Chưa sẵn sàng**. Kiểm tra `/api/openapi.json` và các route trong [hướng dẫn kiểm thử](TESTING.md). Chia sẻ E2E cần thêm route tra khóa công khai.
+
+## Thử giao diện khi chưa có server
+
+Bấm **Dùng Sandbox** để mô phỏng API bằng dữ liệu cục bộ. Trình duyệt ghi nhớ lựa chọn này. Bấm **Dùng FastAPI** để quay lại server. Không dùng Sandbox để quay video nghiệm thu hoặc lấy kết quả kiểm thử server.
+
+Đăng nhập Google đã được bỏ. Dữ liệu cũ không tự chuyển sang tài khoản mật khẩu. Nếu từng dùng bản demo Google, hãy sử dụng bản cũ trong môi trường cục bộ để xuất dữ liệu trước khi chuyển. Không dùng dữ liệu nhạy cảm cho bản demo.
+
+## Kiểm tra bản nộp
+
+Trong thư mục này, chạy `npm.cmd run build` để kiểm tra bản dựng và `node benchmark-share.mjs` để đo chi phí tạo gói chia sẻ E2E. Xem [TESTING.md](TESTING.md) để kiểm tra thao tác tạo, mở và thu hồi từng liên kết.

@@ -41,12 +41,36 @@ def create_share(note_id: ResourceId, body: ShareOptions, request: Request,
     return {"id": db.add_share(share), "token": token, "expires_at": share.expires_at}
 
 
+def share_summary(share):
+    # Chỉ trả dữ liệu quản lý, không gửi token hash hay vật liệu khóa.
+    return {
+        "id": share.id,
+        "expires_at": share.expires_at,
+        "max_views": share.max_views,
+        "views": share.views,
+        "require_auth": share.require_auth,
+        "recipient": share.recipient,
+        "e2e": bool(share.recipient),
+    }
+
+
+def is_active(share, now):
+    return share.expires_at > now and (not share.max_views or share.views < share.max_views)
+
+
+@router.get("/notes/{note_id}/shares")
+def list_shares(note_id: ResourceId, request: Request, owner: str = Depends(require_user)):
+    db = request.app.state.db
+    owned_note(db, note_id, owner)
+    now = native.now_seconds()
+    return {"shares": [share_summary(s) for s in db.list_shares(note_id) if is_active(s, now)]}
+
+
 def active_share(db, token):
     share = db.find_share(native.token_hash(token))
     if not share:
         raise HTTPException(410, "Liên kết không còn hiệu lực")
-    exhausted = share.max_views > 0 and share.views >= share.max_views
-    if exhausted or share.expires_at <= native.now_seconds():
+    if not is_active(share, native.now_seconds()):
         db.delete_share(share.id)
         raise HTTPException(410, "Liên kết hết hạn hoặc hết lượt")
     return share

@@ -1,8 +1,6 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 
-// Trinh duyet goi /api/*, Vite chuyen tiep sang notes_server (mac dinh 127.0.0.1:8080).
-// Nho vay khong can sua server C++ de bat CORS.
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const target = env.NOTES_SERVER || 'http://127.0.0.1:8080'
@@ -25,6 +23,7 @@ export default defineConfig(({ mode }) => {
   }
   return {
     plugins: [react()],
+    envPrefix: 'SECURENOTES_PUBLIC_',
     define: {
       __NOTES_SERVER__: JSON.stringify(target),
     },

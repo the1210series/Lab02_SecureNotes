@@ -12,7 +12,7 @@ npm.cmd run dev
 
 Mở địa chỉ **Local** mà Vite in ra, thường là http://localhost:5173. Giữ terminal mở trong lúc test. Nhấn Ctrl+C để dừng. Lần sau chỉ cần chạy lại lệnh cuối trong `web_ui` nếu các gói phụ thuộc chưa đổi.
 
-Chọn **Sandbox** trên màn hình đăng nhập. Dùng tài khoản thử và dữ liệu giả. Không cần Firebase, Gmail hay backend. Sandbox lưu dữ liệu trong trình duyệt và dùng giá trị cố định cho JWT và pepper để mô phỏng đăng nhập. Chế độ này chỉ dùng để thử giao diện và luồng xử lý.
+Bấm **Dùng Sandbox** trên màn hình đăng nhập. Dùng tài khoản thử và dữ liệu giả. Không cần chạy backend. Sandbox lưu dữ liệu trong trình duyệt và dùng giá trị cố định cho JWT và pepper để mô phỏng đăng nhập. Chế độ này chỉ dùng để thử giao diện và luồng xử lý.
 
 **Giữ nguyên hồ sơ trình duyệt, địa chỉ và cổng** trong suốt bài test Sandbox. Tab ẩn danh, máy khác hoặc đổi từ localhost sang 127.0.0.1 sẽ dùng kho dữ liệu khác.
 
@@ -43,16 +43,22 @@ Trong két, chọn chia sẻ trên `test.txt`. Chọn **Link có khóa #Fragment
 
 ## Kiểm tra với FastAPI
 
-Khi backend của nhóm đang chạy, chọn **FastAPI** trên màn hình đăng nhập. Mặc định Vite chuyển tiếp `/api` đến `http://127.0.0.1:8080`. Nếu dùng cổng khác, đặt `NOTES_SERVER` trong `.env.local` rồi khởi động lại Vite.
+Khi backend của nhóm đang chạy, kiểm tra nhãn **FastAPI · Online**. Nếu đang ở Sandbox, bấm **Dùng FastAPI** trên màn hình đăng nhập. Mặc định Vite chuyển tiếp `/api` đến `http://127.0.0.1:8080`. Nếu dùng cổng khác, đặt `NOTES_SERVER` trong `.env.local` rồi khởi động lại Vite.
 
-- Nếu hiện **Chưa sẵn sàng**, mở `/api/openapi.json` trên cùng địa chỉ Vite. Kiểm tra backend có `POST /register`, `POST /login` và `GET /notes`. Nếu thiếu, báo nhóm backend và ghi rõ chỉ mới test Sandbox.
+- Nếu hiện **Chưa sẵn sàng**, mở `/api/openapi.json` trên cùng địa chỉ Vite. Kiểm tra backend có `POST /register`, `POST /login` và `GET /notes`. Nếu thiếu, báo nhóm backend. Chỉ dùng FastAPI cho video và kết quả kiểm thử báo cáo.
 - Tạo tài khoản thử riêng trên server và lặp lại các bước trên. Trong F12 → Network, kiểm tra yêu cầu đến `/api/notes` khi làm mới két. Chỉ ghi nhận kết quả FastAPI khi web thực sự gọi backend.
 - Khi báo lỗi, ghi chế độ, trình duyệt, bước tái hiện, kết quả mong đợi, kết quả thực tế và mã HTTP nếu có. Che email, token, mã QR và link chia sẻ.
+
+### Quyền quản lý liên kết
+
+Với FastAPI, tạo hai link cho cùng ghi chú, đóng rồi mở lại hộp thoại chia sẻ. Kiểm tra danh sách hiện hai link. Thu hồi từng link rồi mở lại hộp thoại, số lượng phải giảm từ 2 xuống 1 rồi 0.
+
+Sau khi [cài module native](../server/ban_python/README.md), chạy `python -m pytest -q tests/test_access.py` từ thư mục gốc để kiểm tra quyền của chủ sở hữu, tài khoản khác và khách. Các ca này dùng SQLite tạm và JWT cấp trực tiếp từ module C++.
 
 ## Trước khi đưa code lên Git
 
 Trong `web_ui`, chạy `npm.cmd run build` để kiểm tra bản build và `git status --short --untracked-files=all -- .` để xem danh sách thay đổi.
 
-- Chỉ chia sẻ `.env.example` với các trường Firebase để trống. Giữ `.env.local`, `dist/`, `node_modules/` và tệp khóa xuất từ két ở máy cá nhân. Khi gửi ZIP, tự loại các mục này vì Git chỉ áp dụng quy tắc bỏ qua khi thao tác với Git.
+- Chỉ chia sẻ `.env.example`. Giữ `.env.local`, `dist/`, `node_modules/` và tệp khóa xuất từ két ở máy cá nhân. Khi gửi ZIP, tự loại các mục này vì Git chỉ áp dụng quy tắc bỏ qua khi thao tác với Git.
 - Biến `VITE_*` có thể được đọc trong trình duyệt. Không đưa khóa riêng, khóa tài khoản dịch vụ hoặc bí mật ký JWT của server vào frontend.
 - Link có khóa và mã QR tương ứng có thể cấp quyền đọc nội dung. Không dán chúng vào issue hoặc commit.
