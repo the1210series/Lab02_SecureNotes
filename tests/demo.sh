@@ -2,18 +2,32 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Trong zip nop bai, script nam o project_02_test/, ma nguon o project_02_source/
+if [[ -d "$ROOT_DIR/project_02_source" ]]; then
+    ROOT_DIR="$ROOT_DIR/project_02_source"
+fi
+PYTHON="${PYTHON:-python3}"
 BUILD_DIR="${1:-$ROOT_DIR/build}"
 PORT="${NOTES_PORT:-18080}"
 HOST="127.0.0.1"
 
-if [[ ! -x "$BUILD_DIR/notes_server" || ! -x "$BUILD_DIR/notes_client" ]]; then
+if [[ ! -x "$BUILD_DIR/notes_client" ]]; then
     echo "[demo] Dang build du an trong $BUILD_DIR..."
     cmake -S "$ROOT_DIR" -B "$BUILD_DIR"
     cmake --build "$BUILD_DIR" -j
 fi
 
+# Server chay bang Python (FastAPI) va goi module C++ _native qua pybind11
+if ! (cd "$ROOT_DIR" && "$PYTHON" -c "import fastapi, uvicorn" 2>/dev/null); then
+    echo "[demo] Thieu thu vien Python. Chay: pip install -r server/ban_python/requirements.txt"
+    exit 1
+fi
+if ! ls "$ROOT_DIR"/server/ban_python/_native*.so >/dev/null 2>&1; then
+    echo "[demo] Dang bien dich module _native..."
+    (cd "$ROOT_DIR" && "$PYTHON" -m server.ban_python.build_native)
+fi
+
 TMP_DIR="$(mktemp -d)"
-export HOME="$TMP_DIR"
 export PEPPER="${PEPPER:-demo_pepper_secret_key}"
 export JWT_SECRET="${JWT_SECRET:-demo_jwt_secret_key}"
 export NOTES_DB="$TMP_DIR/notes.db"
@@ -28,10 +42,22 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "[demo] Khoi dong notes_server tai $HOST:$PORT..."
-"$BUILD_DIR/notes_server" --host "$HOST" --port "$PORT" --db "$NOTES_DB" >"$TMP_DIR/server.log" 2>&1 &
+echo "[demo] Khoi dong server FastAPI tai $HOST:$PORT..."
+(cd "$ROOT_DIR" && exec "$PYTHON" -m server.ban_python.main --host "$HOST" --port "$PORT" --db "$NOTES_DB") >"$TMP_DIR/server.log" 2>&1 &
 SERVER_PID=$!
-sleep 1
+for _ in $(seq 1 50); do
+    if "$PYTHON" -c "import socket,sys; s=socket.socket(); s.settimeout(0.2); sys.exit(s.connect_ex(('$HOST', $PORT)))" 2>/dev/null; then
+        break
+    fi
+    sleep 0.2
+done
+if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+    echo "[demo] Server khong khoi dong duoc:"
+    cat "$TMP_DIR/server.log"
+    exit 1
+fi
+# Moi client luu khoa trong HOME tam cua demo
+export HOME="$TMP_DIR"
 
 CLI=("$BUILD_DIR/notes_client" --server "http://$HOST:$PORT")
 
